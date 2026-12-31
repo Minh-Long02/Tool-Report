@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vision QA Report → Discord Webhook</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            surface: '#0b0f19',
+            panel: '#111827',
+            border: '#1f2937'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    select option {
+      background-color: #111827;
+      color: #f3f4f6;
+    }
+  </style>
+</head>
+<body class="bg-surface text-gray-100 min-h-screen antialiased">
+  <div class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight">Vision QA Report → Discord Webhook</h1>
+        <p class="text-sm text-gray-400">Phân tích ảnh / CSV Smoke Test, template song ngữ VI / QA English, tự động map Brand &amp; Sender.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="exportJsonBtn" class="px-3 py-1.5 text-sm rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700">Export JSON</button>
+        <label class="px-3 py-1.5 text-sm rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 cursor-pointer">
+          Import JSON
+          <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
+        </label>
+      </div>
+    </header>
+
+    <!-- 1. API & QA Config -->
+    <section class="bg-panel border border-border rounded-xl p-5 space-y-4">
+      <h2 class="text-lg font-semibold">1. Gemini API &amp; QA English Config</h2>
+      <div class="grid md:grid-cols-3 gap-4">
+        <div class="md:col-span-2">
+          <label class="block text-xs text-gray-400 mb-1">Gemini API Key</label>
+          <div class="flex gap-2">
+            <input id="apiKeyInput" type="password" placeholder="Dán API key vào đây (VD: AIza...)" autocomplete="off" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm" />
+            <button id="pasteKeyBtn" type="button" class="px-3 py-2 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700">Paste</button>
+            <button id="toggleKeyBtn" type="button" class="px-3 py-2 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700">Show</button>
+            <button id="clearKeyBtn" type="button" class="px-3 py-2 text-xs rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200">Clear</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Model</label>
+          <select id="modelSelect" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm">
+            <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid md:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Ngôn ngữ output (auto theo Sender)</label>
+          <select id="langSelect" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm">
+            <option value="vi">Tiếng Việt (VI)</option>
+            <option value="en">QA English (EN)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">QA Tone Preset</label>
+          <select id="qaToneSelect" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm">
+            <option value="strict_qa" selected>Strict QA (Concise, Repro, Severity)</option>
+            <option value="smoke_release">Smoke / Release Sign-off</option>
+            <option value="dev_handoff">Dev Handoff (Technical)</option>
+          </select>
+        </div>
+        <div class="flex items-end">
+          <label class="inline-flex items-center gap-2 text-sm text-gray-300">
+            <input id="strictJsonCheckbox" type="checkbox" class="rounded bg-gray-900 border-gray-700" />
+            Ép JSON Schema (cho template thường)
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Image Upload & CSV Import -->
+    <section class="bg-panel border border-border rounded-xl p-5 space-y-4">
+      <h2 class="text-lg font-semibold">2. Ảnh phân tích &amp; CSV Smoke Test</h2>
+      <div id="dropZone" class="border-2 border-dashed border-gray-700 hover:border-indigo-500 rounded-xl p-6 text-center cursor-pointer transition">
+        <input id="imageInput" type="file" accept="image/*" multiple class="hidden" />
+        <p class="text-sm text-gray-300">Kéo thả ảnh vào đây, bấm để chọn, hoặc dán trực tiếp (<kbd class="px-1.5 py-0.5 bg-gray-800 rounded text-xs">Ctrl+V</kbd>)</p>
+        <p class="text-xs text-gray-500 mt-1">Tự động nén/resize trước khi gửi Gemini Vision</p>
+      </div>
+      <div id="imagePreviewList" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3"></div>
+
+      <!-- CSV Auto-Extract -->
+      <div class="border border-gray-800 bg-gray-950/70 rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold text-indigo-300">Import Smoke Test CSV → Auto Extract Issues</h3>
+            <p class="text-xs text-gray-400">Đọc cột Note, tách từng issue, đánh số thứ tự, phân loại New Issue &amp; Issue cũ / Known Issue.</p>
+          </div>
+          <label class="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 hover:bg-indigo-500 cursor-pointer font-medium">
+            Chọn file .csv
+            <input id="csvInput" type="file" accept=".csv,text/csv" class="hidden" />
+          </label>
+        </div>
+        <div class="grid sm:grid-cols-4 gap-3 text-xs">
+          <div>
+            <label class="block text-gray-400 mb-1">Cột Case / Feature (0-based)</label>
+            <input id="csvCaseCol" type="number" min="0" value="1" class="w-full bg-gray-900 border border-gray-700 rounded px-2.5 py-1.5" />
+          </div>
+          <div>
+            <label class="block text-gray-400 mb-1">Cột Note (0-based)</label>
+            <input id="csvNoteCol" type="number" min="0" value="5" class="w-full bg-gray-900 border border-gray-700 rounded px-2.5 py-1.5" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-gray-400 mb-1">Từ khóa Known / Issue cũ (cách nhau bởi dấu phẩy)</label>
+            <input id="knownKeywordsInput" type="text" value="issue cũ, known issue, known issues, old issue, abc" class="w-full bg-gray-900 border border-gray-700 rounded px-2.5 py-1.5" />
+          </div>
+        </div>
+        <p id="csvSummaryText" class="text-xs text-emerald-300"></p>
+      </div>
+
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">Ghi chú thêm / Context cho AI</label>
+        <textarea id="extraContextInput" rows="2" placeholder="VD: Check trên PC + MB (1.1.1.1), focus vào popup Noel & QRFlashpay..." class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm"></textarea>
+      </div>
+    </section>
+
+    <!-- 2b. Sender, Brand Mapping & Report Fields -->
+    <section class="bg-panel border border-border rounded-xl p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-lg font-semibold">2b. Sender, Brand Mapping &amp; Report Fields</h2>
+        <button id="editBrandMapBtn" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium">Edit Brand Map</button>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Brand</label>
+          <select id="brandSelect" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm"></select>
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Sender / Assignee (@mention)</label>
+          <select id="senderSelect" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm">
+            <option value="Zeph">Zeph</option>
+            <option value="Fate">Fate</option>
+            <option value="Hazel">Hazel</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Recipient Name (để trống hoặc XXX để dùng @Sender)</label>
+          <input id="recipientInput" type="text" value="XXX" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Domain</label>
+          <input id="domainInput" type="text" value="XXX" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs text-gray-400 mb-1">File / Sheet Link ([Link])</label>
+          <input id="linkInput" type="text" value="[Link]" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <!-- Inline Brand Map Editor -->
+      <div id="brandMapEditor" class="hidden border border-indigo-500/40 bg-gray-950/80 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-medium text-indigo-300">Chỉnh sửa Brand → Sender Mapping</p>
+          <div class="flex gap-2">
+            <button id="resetBrandMapBtn" type="button" class="px-2.5 py-1 text-xs rounded bg-gray-800 hover:bg-gray-700 border border-gray-700">Reset Default</button>
+            <button id="closeBrandMapBtn" type="button" class="px-2.5 py-1 text-xs rounded bg-gray-800 hover:bg-gray-700 border border-gray-700">Đóng</button>
+          </div>
+        </div>
+        <div id="brandMapRows" class="grid sm:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- 3. Discord Webhook -->
+    <section class="bg-panel border border-border rounded-xl p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-lg font-semibold">3. Discord Webhook</h2>
+        <button id="testWebhookBtn" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700">Test Webhook</button>
+      </div>
+      <div class="grid md:grid-cols-3 gap-4">
+        <div class="md:col-span-3">
+          <label class="block text-xs text-gray-400 mb-1">Webhook URL</label>
+          <div class="flex gap-2">
+            <input id="webhookInput" type="password" placeholder="https://discord.com/api/webhooks/..." class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm" />
+            <button id="toggleWebhookBtn" type="button" class="px-3 py-2 text-xs rounded-lg bg-gray-800 border border-gray-700">Show</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Bot Username (khi không dùng Brand)</label>
+          <input id="botUsernameInput" type="text" value="VisionReport Bot" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-xs text-gray-400 mb-1">Kiểu gửi</label>
+          <select id="sendModeSelect" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm">
+            <option value="content" selected>Plain Content (Auto-chunk)</option>
+            <option value="embed">Discord Embed (Auto-chunk)</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-5 text-sm text-gray-300">
+        <label class="inline-flex items-center gap-2">
+          <input id="useBrandAsUsernameCheckbox" type="checkbox" checked class="rounded bg-gray-900 border-gray-700" />
+          Dùng Brand làm Bot Username (VD: Sodo)
+        </label>
+        <label class="inline-flex items-center gap-2">
+          <input id="attachImagesCheckbox" type="checkbox" checked class="rounded bg-gray-900 border-gray-700" />
+          Đính kèm ảnh gốc
+        </label>
+        <label class="inline-flex items-center gap-2">
+          <input id="attachMdCheckbox" type="checkbox" class="rounded bg-gray-900 border-gray-700" />
+          Đính kèm file .md
+        </label>
+      </div>
+    </section>
+
+    <!-- 4. Template Manager -->
+    <section class="bg-panel border border-border rounded-xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-semibold">4. Quản lý Template song ngữ (VI / QA EN)</h2>
+        <div class="flex flex-wrap gap-2">
+          <button id="newTplBtn" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700">+ Mới</button>
+          <button id="dupTplBtn" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700">Nhân bản</button>
+          <button id="delTplBtn" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200">Xóa</button>
+          <button id="resetTplBtn" type="button" class="px-3 py-1.5 text-xs rounded-lg bg-amber-950 hover:bg-amber-900 border border-amber-800 text-amber-200">Reset Default</button>
+        </div>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Chọn Template</label>
+          <select id="templateSelect" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm"></select>
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Tên Template</label>
+          <input id="tplNameInput" type="text" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs text-gray-400">Bản Tiếng Việt (VI)</label>
+            <button id="translateViToEnBtn" type="button" class="text-xs text-indigo-400 hover:text-indigo-300">Dịch VI → QA EN</button>
+          </div>
+          <textarea id="tplViTextarea" rows="13" class="w-full bg-gray-950 border border-gray-700 rounded-lg p-3 text-sm font-mono"></textarea>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs text-gray-400">Bản QA English (EN)</label>
+          </div>
+          <textarea id="tplEnTextarea" rows="13" class="w-full bg-gray-950 border border-gray-700 rounded-lg p-3 text-sm font-mono"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Actions & Report Output -->
+    <section class="bg-panel border border-border rounded-xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="analyzeBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium text-sm inline-flex items-center gap-2">
+            <svg id="analyzeSpinner" class="hidden animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            Phân tích ảnh &amp; Tạo Report
+          </button>
+          <button id="translateReportBtn" type="button" class="px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-sm">Dịch Report → QA EN</button>
+          <button id="copyReportBtn" type="button" class="px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-sm">Copy</button>
+          <button id="sendDiscordBtn" type="button" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-medium text-sm">Gửi Discord Webhook</button>
+        </div>
+        <span id="statusText" class="text-xs text-gray-400">Ready</span>
+      </div>
+
+      <textarea id="reportOutput" rows="18" class="w-full bg-gray-950 border border-gray-700 rounded-lg p-4 text-sm font-mono leading-relaxed"></textarea>
+    </section>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 hidden px-4 py-2.5 rounded-lg bg-gray-900 border border-gray-700 text-sm shadow-xl z-50"></div>
+
+  <script>
+    const STORAGE_KEYS = {
+      apiKey: 'qa_gemini_api_key_v1',
+      webhook: 'qa_discord_webhook_v1',
+      brandMap: 'qa_brand_map_v1',
+      templates: 'qa_templates_v1'
+    };
+
+    const SENDERS = ['Zeph', 'Fate', 'Hazel'];
+
+    const DEFAULT_BRAND_MAP = {
+      Nhatban: 'Zeph',
+      SK: 'Zeph',
+      Tambet: 'Zeph',
+      XeUi: 'Zeph',
+      KUC: 'Hazel',
+      HD: 'Hazel',
+      '86': 'Hazel',
+      Sodo: 'Fate',
+      Night: 'Fate'
+    };
+
+    const DEFAULT_TEMPLATES = [
+      {
+        id: 'smoke_test_noel',
+        name: 'Smoke Test - Noel / Event',
+        vi: `Dạ anh [XXX], team verified Smoke Test check function brand **XXX (domain: XXX)** trên PC + MB (1.1.1.1):
+
+**Team gửi anh kết quả check ạ:**
+- Chức năng Đăng ký/ Đăng nhập/ Đăng xuất hoạt động bình thường
+- Cập nhật Thông tin cá nhân/ Ngân hàng/ Đổi mật khẩu thành công
+- Account Khuyến mãi có cập nhật doanh thu/tổng cược
+- Account Khuyến mãi: Có hiển thị popup chặn khuyến mãi ở các hình thức nạp/rút
+- Tạo phiếu nạp/rút ảo thành công, có hiển thị LSGD
+- Access và bet random game thành công, có hiển thị LSC
+- Hiển thị Livechat bình thường
+- Sau khi tắt popup "Tải ngay 1.1.1.1", scroll homepage thành công
+- Giftcode: Mở popup thành công, chức năng hoạt động bình thường
+- Access vị trí banner, floating icon event → Dẫn vào đúng trang LDP event Noel, hiển thị đầy đủ thông tin
+
+**Issue cũ**
+{{issues}}
+
+=> Chi tiết anh xem trong file giúp team ạ: [Link]`,
+        en: `Hi XXX , team has verified Check smoke test for **brand XXX (domain: XXX)** on both PC + MB (1.1.1.1):
+
+**Here are the check results from the team:**
+1. Login/Register/Logout functions operate normally
+2. Update Profile User/Bank Owner/Password is successful
+3. Refund/Promo Acc have successfully updated Turnover/Total bets today
+4. Created deposit/ withdrawal tickets successfully, Transaction History is recorded (except for the withdrawal method-QRFlashpay)
+5. Random access and bet game are successful, Bet History is recorded
+6. Scrolling the homepage after closing the 1.1.1.1 popup is successful
+7. Live chat is displaying normally on MB
+8. Clicking the Giftcode float icon displays the popup successfully
+9. Display the details of the Event 'Giáng Sinh Cuồng Nhiệt 2026'
+
+**New Issue:**
+{{new_issues}}
+
+**Known Issue:**
+{{issues}}
+
+=> Check file for details: [Link]`
+      },
+      {
+        id: 'smoke_test_qa_custom',
+        name: 'Smoke Test - QA Custom / Vision',
+        vi: `Dạ anh [XXX], team verified Smoke Test check function brand **XXX (domain: XXX)** trên PC + MB (1.1.1.1):
+
+**Tóm tắt:** {{summary}}
+- Chức năng Đăng ký/ Đăng nhập/ Đăng xuất hoạt động bình thường
+- Cập nhật Thông tin cá nhân/ Ngân hàng/ Đổi mật khẩu thành công
+- Tạo phiếu nạp/rút ảo thành công, có hiển thị LSGD
+- Access và bet random game thành công, có hiển thị LSC
+- Hiển thị Livechat bình thường
+
+**Issue cũ**
+{{issues}}
+
+=> Chi tiết anh xem trong file giúp team ạ: [Link]`,
+        en: `Hi XXX , team has verified Check smoke test for **brand XXX (domain: XXX)** on both PC + MB (1.1.1.1):
+
+**Summary:** {{summary}}
+1. Login/Register/Logout functions operate normally
+2. Update Profile User/Bank Owner/Password is successful
+3. Created deposit/ withdrawal tickets successfully, Transaction History is recorded
+4. Random access and bet game are successful, Bet History is recorded
+5. Live chat is displaying normally on MB
+
+**New Issue:**
+{{new_issues}}
+
+**Known Issue:**
+{{issues}}
+
+=> Check file for details: [Link]`
+      }
+    ];
+
+    function loadBrandMap() {
+      const merged = { ...DEFAULT_BRAND_MAP };
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.brandMap);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          for (const [brand, sender] of Object.entries(parsed)) {
+            if (Object.prototype.hasOwnProperty.call(merged, brand) && SENDERS.includes(sender)) {
+              merged[brand] = sender;
+            }
+          }
+        }
+      } catch (_) {}
+      return merged;
+    }
+
+    function loadTemplates() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.templates);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (_) {}
+      return structuredClone(DEFAULT_TEMPLATES);
+    }
+
+    const state = {
+      images: [],
+      brandMap: loadBrandMap(),
+      templates: loadTemplates(),
+      activeTplId: null,
+      lastVisionData: {
+        title: 'Smoke Test Verification',
+        score: 95,
+        summary: 'All core flows passed on PC + MB (1.1.1.1).',
+        newIssues: 'Không có issue mới.',
+        issues: 'Không có issue cũ.',
+        recommendations: 'Tiếp tục theo dõi các event sau release.',
+        details: 'Verified via Vision QA.'
+      }
+    };
+    state.activeTplId = state.templates[0].id;
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg, isError = false) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.className = `fixed bottom-5 right-5 px-4 py-2.5 rounded-lg border text-sm shadow-xl z-50 ${
+        isError ? 'bg-rose-950 border-rose-700 text-rose-100' : 'bg-gray-900 border-emerald-600 text-emerald-200'
+      }`;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function getActiveTemplate() {
+      return state.templates.find((t) => t.id === state.activeTplId) || state.templates[0];
+    }
+
+    function getReportContext() {
+      return {
+        brand: ($('brandSelect').value || 'XXX').trim(),
+        sender: ($('senderSelect').value || 'Zeph').trim(),
+        recipient: ($('recipientInput').value || '').trim(),
+        domain: ($('domainInput').value || 'XXX').trim(),
+        link: ($('linkInput').value || '[Link]').trim()
+      };
+    }
+
+    function formatMention(name) {
+      const clean = (name || '').trim().replace(/^@+/, '');
+      return clean ? `@${clean}` : '';
+    }
+
+    function applyReportTokens(text, { brand, sender, recipient, domain, link }) {
+      let out = text;
+      const senderMention = formatMention(sender);
+      const targetGreeting =
+        recipient && recipient.toUpperCase() !== 'XXX'
+          ? (recipient.startsWith('@') ? recipient : formatMention(recipient))
+          : senderMention;
+      const formattedLink = /^https?:\/\//i.test(link) ? `[Link](${link})` : link;
+
+      const replacements = {
+        '{{sender}}': senderMention,
+        '{{brand}}': brand,
+        '{{domain}}': domain,
+        '{{recipient}}': targetGreeting,
+        '[Link]': formattedLink
+      };
+      for (const [k, v] of Object.entries(replacements)) {
+        out = out.split(k).join(v);
+      }
+
+      out = out
+        .replace(/^(?:Người gửi|Sender):\s*.*\r?\n+/gim, '')
+        .replace(/(Dạ\s+(?:anh|chị|bạn)\s+)@?\[?XXX\]?/gi, `$1${targetGreeting}`)
+        .replace(/\b(Hi|Hello|Dear)\s+@?\[?XXX\]?(?=\s*,|\s*:|\s|$)/gi, `$1 ${targetGreeting}`);
+
+      out = out
+        .replace(/\*\*(?:brand\s+)?\[?XXX\]?\s*\(domain:\s*\[?XXX\]?\)\*\*/gi, `**${brand} (domain: ${domain})**`)
+        .replace(/\bbrand\s+\[?XXX\]?\s*\(domain:\s*\[?XXX\]?\)/gi, `brand ${brand} (domain: ${domain})`)
+        .replace(/(domain:\s*)\[?XXX\]?/gi, `$1${domain}`);
+
+      return out;
+    }
+
+    function syncLangFromSender() {
+      const sender = $('senderSelect').value;
+      const targetLang = sender === 'Hazel' ? 'en' : 'vi';
+      if ($('langSelect').value !== targetLang) {
+        $('langSelect').value = targetLang;
+      }
+    }
+
+    function renderBrandOptions() {
+      const select = $('brandSelect');
+      const brands = Object.keys(DEFAULT_BRAND_MAP);
+      const current = select.value || brands[0];
+      select.innerHTML = brands
+        .map((b) => `<option value="${b}">${b} (${state.brandMap[b] || DEFAULT_BRAND_MAP[b]})</option>`)
+        .join('');
+      select.value = brands.includes(current) ? current : brands[0];
+      syncSenderFromBrand();
+    }
+
+    function syncSenderFromBrand() {
+      const brand = $('brandSelect').value;
+      const mapped = state.brandMap[brand] || DEFAULT_BRAND_MAP[brand] || 'Zeph';
+      $('senderSelect').value = mapped;
+      syncLangFromSender();
+    }
+
+    function renderBrandMapEditor() {
+      const container = $('brandMapRows');
+      container.innerHTML = Object.keys(DEFAULT_BRAND_MAP)
+        .map((brand) => {
+          const current = state.brandMap[brand] || DEFAULT_BRAND_MAP[brand];
+          const opts = SENDERS.map((s) => `<option value="${s}" ${s === current ? 'selected' : ''}>${s}</option>`).join('');
+          return `
+            <div class="flex items-center justify-between gap-2 bg-gray-900 border border-gray-800 rounded-lg px-3 py-2">
+              <span class="text-sm font-medium">${brand}</span>
+              <select data-brand-map="${brand}" class="bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs">${opts}</select>
+            </div>
+          `;
+        })
+        .join('');
+
+      container.querySelectorAll('select[data-brand-map]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const b = sel.getAttribute('data-brand-map');
+          state.brandMap[b] = sel.value;
+          localStorage.setItem(STORAGE_KEYS.brandMap, JSON.stringify(state.brandMap));
+          renderBrandOptions();
+          renderReportPreview();
+          showToast(`Đã cập nhật ${b} → ${sel.value}`);
+        });
+      });
+    }
+
+    function renderTemplateSelect() {
+      const sel = $('templateSelect');
+      sel.innerHTML = state.templates.map((t) => `<option value="${t.id}">${t.name}</option>`).join('');
+      sel.value = state.activeTplId;
+      const tpl = getActiveTemplate();
+      $('tplNameInput').value = tpl.name;
+      $('tplViTextarea').value = tpl.vi;
+      $('tplEnTextarea').value = tpl.en;
+    }
+
+    function saveTemplates() {
+      localStorage.setItem(STORAGE_KEYS.templates, JSON.stringify(state.templates));
+    }
+
+    function renderReportPreview() {
+      const tpl = getActiveTemplate();
+      const lang = $('langSelect').value;
+      const ctx = getReportContext();
+      const d = state.lastVisionData;
+
+      let body = lang === 'en' ? tpl.en : tpl.vi;
+
+      const dataReplacements = {
+        '{{title}}': d.title || '',
+        '{{summary}}': d.summary || '',
+        '{{new_issues}}': d.newIssues || '',
+        '{{issues}}': d.issues || '',
+        '{{recommendations}}': d.recommendations || '',
+        '{{details}}': d.details || '',
+        '{{score}}': String(d.score ?? '')
+      };
+      for (const [k, v] of Object.entries(dataReplacements)) {
+        body = body.split(k).join(v);
+      }
+
+      $('reportOutput').value = applyReportTokens(body, ctx);
+    }
+
+    function parseCsvRows(text) {
+      const rows = [];
+      let row = [];
+      let cell = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+
+        if (ch === '"') {
+          if (inQuotes && next === '"') {
+            cell += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ',' && !inQuotes) {
+          row.push(cell.trim());
+          cell = '';
+        } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+          if (ch === '\r' && next === '\n') i++;
+          row.push(cell.trim());
+          if (row.some((c) => c !== '')) rows.push(row);
+          row = [];
+          cell = '';
+        } else {
+          cell += ch;
+        }
+      }
+      if (cell.length || row.length) {
+        row.push(cell.trim());
+        if (row.some((c) => c !== '')) rows.push(row);
+      }
+      return rows;
+    }
+
+    function detectBrandAndDomainFromCsv(rows) {
+      const flat = rows.slice(0, 5).flat().join(' ');
+      const m = flat.match(/Brand\s+([A-Za-z0-9_-]+)\s*\(Domain:\s*([^)]+)\)/i);
+      if (!m) return null;
+      return { brand: m[1].trim(), domain: m[2].trim() };
+    }
+
+    function extractIssuesFromCsvText(csvText) {
+      const rows = parseCsvRows(csvText);
+      const caseCol = Math.max(0, Number($('csvCaseCol')?.value ?? 1));
+      const noteCol = Math.max(0, Number($('csvNoteCol')?.value ?? 5));
+      const keywords = ($('knownKeywordsInput')?.value || 'issue cũ, known issue, known issues, old issue, abc')
+        .split(',')
+        .map((k) => k.trim().toLowerCase())
+        .filter(Boolean);
+
+      const meta = detectBrandAndDomainFromCsv(rows);
+      if (meta) {
+        const brandSel = $('brandSelect');
+        const matchedOption = Array.from(brandSel.options).find(
+          (o) => o.value.toLowerCase() === meta.brand.toLowerCase()
+        );
+        if (matchedOption) {
+          brandSel.value = matchedOption.value;
+          syncSenderFromBrand();
+        }
+        if ($('domainInput')) $('domainInput').value = meta.domain;
+      }
+
+      let currentSection = '';
+      const newItems = [];
+      const knownItems = [];
+
+      for (const r of rows) {
+        const col0 = (r[0] || '').trim();
+        const caseName = (r[caseCol] || '').trim();
+        const rawNote = (r[noteCol] || '').trim();
+
+        if (/^\d+$/.test(col0) && caseName && r.filter(Boolean).length <= 2) {
+          currentSection = caseName;
+          continue;
+        }
+
+        if (!rawNote || /^note$/i.test(rawNote)) continue;
+
+        const noteLines = rawNote
+          .split(/\r?\n/)
+          .map((line) => line.replace(/^[-•\s]+/, '').trim())
+          .filter(Boolean);
+
+        const label = caseName || currentSection || 'General';
+        for (const note of noteLines) {
+          const isKnown = keywords.some((kw) => note.toLowerCase().includes(kw));
+          const target = isKnown ? knownItems : newItems;
+          target.push(`${target.length + 1}. [${label}] ${note}`);
+        }
+      }
+
+      return {
+        newIssuesText: newItems.length ? newItems.join('\n') : 'Không có issue mới.',
+        knownIssuesText: knownItems.length ? knownItems.join('\n') : 'Không có issue cũ.',
+        newCount: newItems.length,
+        knownCount: knownItems.length,
+        meta
+      };
+    }
+
+    async function compressImage(file, maxDim = 1600, quality = 0.82) {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = dataUrl;
+      });
+
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width >= height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const outDataUrl = canvas.toDataURL('image/jpeg', quality);
+      const base64 = outDataUrl.split(',')[1];
+      const blob = await (await fetch(outDataUrl)).blob();
+      return { name: file.name || 'screenshot.jpg', mimeType: 'image/jpeg', base64, dataUrl: outDataUrl, blob };
+    }
+
+    function renderImagePreviews() {
+      const list = $('imagePreviewList');
+      list.innerHTML = state.images
+        .map(
+          (img, idx) => `
+          <div class="relative group rounded-lg overflow-hidden border border-gray-800 bg-gray-950">
+            <img src="${img.dataUrl}" alt="${img.name}" class="w-full h-24 object-cover" />
+            <button data-remove-img="${idx}" type="button" class="absolute top-1 right-1 px-1.5 py-0.5 text-xs rounded bg-black/75 text-white">✕</button>
+          </div>
+        `
+        )
+        .join('');
+
+      list.querySelectorAll('button[data-remove-img]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.getAttribute('data-remove-img'));
+          state.images.splice(i, 1);
+          renderImagePreviews();
+        });
+      });
+    }
+
+    async function handleFiles(fileList) {
+      for (const file of Array.from(fileList)) {
+        if (!file.type.startsWith('image/')) continue;
+        const compressed = await compressImage(file);
+        state.images.push(compressed);
+      }
+      renderImagePreviews();
+    }
+
+    function buildQaEnglishSystemPrompt() {
+      const tone = $('qaToneSelect').value;
+      const toneNote =
+        tone === 'smoke_release'
+          ? 'Focus on release readiness, smoke test pass/fail criteria, and blocking regressions.'
+          : tone === 'dev_handoff'
+          ? 'Focus on exact UI/API suspects, reproduction steps, and actionable engineering notes.'
+          : 'Be concise, objective, deterministic, and use standard QA/QC terminology.';
+      return `You are a Senior QA Engineer. ${toneNote} Always write English outputs in crisp QA English.`;
+    }
+
+    async function callGemini(promptText, useSchema = false) {
+      const apiKey = $('apiKeyInput').value.trim();
+      if (!apiKey) throw new Error('Vui lòng nhập Gemini API Key.');
+      const model = $('modelSelect').value;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const parts = state.images.map((img) => ({
+        inlineData: { mimeType: img.mimeType, data: img.base64 }
+      }));
+      parts.push({ text: promptText });
+
+      const generationConfig = { temperature: 0.2 };
+      if (useSchema) {
+        generationConfig.responseMimeType = 'application/json';
+        generationConfig.responseSchema = {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            score: { type: 'NUMBER' },
+            summary: { type: 'STRING' },
+            newIssues: { type: 'STRING' },
+            issues: { type: 'STRING' },
+            recommendations: { type: 'STRING' },
+            details: { type: 'STRING' }
+          },
+          required: ['title', 'summary', 'issues', 'details']
+        };
+      }
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: buildQaEnglishSystemPrompt() }] },
+          contents: [{ parts }],
+          generationConfig
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error?.message || `Gemini API error ${res.status}`);
+      }
+      return data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n').trim() || '';
+    }
+
+    async function analyzeImages() {
+      const btn = $('analyzeBtn');
+      const spinner = $('analyzeSpinner');
+      btn.disabled = true;
+      spinner.classList.remove('hidden');
+      $('statusText').textContent = 'Analyzing...';
+
+      try {
+        const lang = $('langSelect').value;
+        const tpl = getActiveTemplate();
+        const tplBody = lang === 'en' ? tpl.en : tpl.vi;
+        const extraContext = $('extraContextInput').value.trim();
+        const useSchema = $('strictJsonCheckbox').checked;
+
+        const langInstruction =
+          lang === 'en'
+            ? 'Write all findings in strict QA English.'
+            : 'Write all findings in natural Vietnamese QA style.';
+
+        if (useSchema) {
+          const rawJson = await callGemini(
+            `${langInstruction}\nAnalyze the attached QA screenshots.\nExtra context: ${extraContext || 'None'}`,
+            true
+          );
+          const parsed = JSON.parse(rawJson);
+          state.lastVisionData = { ...state.lastVisionData, ...parsed };
+          renderReportPreview();
+        } else {
+          const prompt = `${langInstruction}\nFill out the following template accurately based on the image:\n\n${tplBody}\n\n${
+            extraContext ? `Extra context: ${extraContext}` : ''
+          }`;
+          const text = await callGemini(prompt, false);
+          $('reportOutput').value = applyReportTokens(text, getReportContext());
+        }
+
+        $('statusText').textContent = 'Done';
+        showToast('Phân tích ảnh thành công!');
+      } catch (err) {
+        $('statusText').textContent = 'Error';
+        showToast(err.message || 'Lỗi phân tích ảnh', true);
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add('hidden');
+      }
+    }
+
+    async function translateToQaEnglish(text) {
+      const apiKey = $('apiKeyInput').value.trim();
+      if (!apiKey) throw new Error('Vui lòng nhập Gemini API Key.');
+      const model = $('modelSelect').value;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: `${buildQaEnglishSystemPrompt()} Translate the user text into QA English while preserving formatting, placeholders, and links.` }]
+          },
+          contents: [{ parts: [{ text }] }],
+          generationConfig: { temperature: 0.1 }
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || `Translate error ${res.status}`);
+      return data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n').trim() || '';
+    }
+
+    function chunkText(text, size = 1950) {
+      const chunks = [];
+      for (let i = 0; i < text.length; i += size) {
+        chunks.push(text.slice(i, i + size));
+      }
+      return chunks.length ? chunks : [''];
+    }
+
+    async function postDiscordWithRetry(webhookUrl, payload, files = [], retries = 3) {
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        let res;
+        if (files.length > 0) {
+          const fd = new FormData();
+          fd.append('payload_json', JSON.stringify(payload));
+          files.forEach((f, i) => fd.append(`files[${i}]`, f.blob, f.name));
+          res = await fetch(webhookUrl, { method: 'POST', body: fd });
+        } else {
+          res = await fetch(webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+        }
+
+        if (res.status === 429 && attempt < retries) {
+          const retryAfter = Number(res.headers.get('retry-after') || 1.5);
+          await new Promise((r) => setTimeout(r, retryAfter * 1000));
+          continue;
+        }
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`Discord ${res.status}: ${errText}`);
+        }
+        return;
+      }
+    }
+
+    async function sendToDiscord() {
+      const webhookUrl = $('webhookInput').value.trim();
+      if (!webhookUrl) return showToast('Vui lòng nhập Discord Webhook URL.', true);
+
+      const content = $('reportOutput').value.trim();
+      if (!content) return showToast('Report đang trống.', true);
+
+      const { sender, brand, domain } = getReportContext();
+      const useBrandName = $('useBrandAsUsernameCheckbox')?.checked ?? true;
+      const fallbackUsername = $('botUsernameInput').value.trim() || 'VisionReport Bot';
+      const username = useBrandName ? brand : fallbackUsername;
+      const mode = $('sendModeSelect').value;
+      const chunks = chunkText(content, mode === 'embed' ? 3800 : 1950);
+
+      const files = [];
+      if ($('attachImagesCheckbox').checked && state.images.length > 0) {
+        state.images.slice(0, 5).forEach((img, i) => files.push({ blob: img.blob, name: `qa_${i + 1}.jpg` }));
+      }
+      if ($('attachMdCheckbox').checked) {
+        files.push({
+          blob: new Blob([content], { type: 'text/markdown' }),
+          name: `${brand}_smoke_test_report.md`
+        });
+      }
+
+      try {
+        $('statusText').textContent = 'Sending to Discord...';
+        for (let i = 0; i < chunks.length; i++) {
+          const isLast = i === chunks.length - 1;
+          const payload =
+            mode === 'embed'
+              ? {
+                  username,
+                  embeds: [
+                    {
+                      title: `${brand} (${domain}) — QA Smoke Test Report (${i + 1}/${chunks.length})`,
+                      description: chunks[i],
+                      color: 0x10b981,
+                      footer: { text: `Sender: ${formatMention(sender)} | Brand: ${brand} | Domain: ${domain}` },
+                      timestamp: new Date().toISOString()
+                    }
+                  ]
+                }
+              : { username, content: chunks[i] };
+
+          await postDiscordWithRetry(webhookUrl, payload, isLast ? files : []);
+        }
+        $('statusText').textContent = 'Sent';
+        showToast('Đã gửi report về Discord!');
+      } catch (err) {
+        $('statusText').textContent = 'Discord Error';
+        showToast(err.message, true);
+      }
+    }
+
+    // Init & Event Bindings
+    $('apiKeyInput').value = localStorage.getItem(STORAGE_KEYS.apiKey) || '';
+    $('webhookInput').value = localStorage.getItem(STORAGE_KEYS.webhook) || '';
+
+    $('apiKeyInput').addEventListener('input', (e) => localStorage.setItem(STORAGE_KEYS.apiKey, e.target.value.trim()));
+    $('webhookInput').addEventListener('input', (e) => localStorage.setItem(STORAGE_KEYS.webhook, e.target.value.trim()));
+
+    $('pasteKeyBtn').addEventListener('click', async () => {
+      try {
+        const clip = (await navigator.clipboard.readText()).trim();
+        if (!clip) return showToast('Clipboard đang trống.', true);
+        $('apiKeyInput').value = clip;
+        localStorage.setItem(STORAGE_KEYS.apiKey, clip);
+        showToast('Đã dán API Key.');
+      } catch (_) {
+        showToast('Trình duyệt chặn đọc clipboard, hãy dùng Ctrl+V.', true);
+      }
+    });
+    $('clearKeyBtn').addEventListener('click', () => {
+      $('apiKeyInput').value = '';
+      localStorage.removeItem(STORAGE_KEYS.apiKey);
+      showToast('Đã xóa API Key.');
+    });
+    $('toggleKeyBtn').addEventListener('click', () => {
+      const inp = $('apiKeyInput');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+    $('toggleWebhookBtn').addEventListener('click', () => {
+      const inp = $('webhookInput');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+
+    $('editBrandMapBtn').addEventListener('click', () => {
+      renderBrandMapEditor();
+      $('brandMapEditor').classList.toggle('hidden');
+    });
+    $('closeBrandMapBtn').addEventListener('click', () => $('brandMapEditor').classList.add('hidden'));
+    $('resetBrandMapBtn').addEventListener('click', () => {
+      state.brandMap = { ...DEFAULT_BRAND_MAP };
+      localStorage.setItem(STORAGE_KEYS.brandMap, JSON.stringify(state.brandMap));
+      renderBrandOptions();
+      renderBrandMapEditor();
+      renderReportPreview();
+      showToast('Đã reset Brand Map về mặc định.');
+    });
+
+    $('brandSelect').addEventListener('change', () => {
+      syncSenderFromBrand();
+      renderReportPreview();
+    });
+    $('senderSelect').addEventListener('change', () => {
+      syncLangFromSender();
+      renderReportPreview();
+    });
+    ['recipientInput', 'domainInput', 'linkInput', 'langSelect'].forEach((id) => {
+      $(id).addEventListener('input', renderReportPreview);
+      $(id).addEventListener('change', renderReportPreview);
+    });
+
+    // CSV import
+    $('csvInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const res = extractIssuesFromCsvText(text);
+        state.lastVisionData.newIssues = res.newIssuesText;
+        state.lastVisionData.issues = res.knownIssuesText;
+        state.lastVisionData.summary = res.newIssuesText;
+        state.lastVisionData.details = res.newIssuesText;
+        renderReportPreview();
+        $('csvSummaryText').textContent = `Đã đọc ${file.name}: ${res.newCount} New Issue, ${res.knownCount} Issue cũ/Known Issue.`;
+        showToast(`Đã gen ${res.newCount} New Issue & ${res.knownCount} Issue cũ từ CSV.`);
+      } catch (_) {
+        showToast('Không đọc được file CSV.', true);
+      }
+    });
+    ['csvCaseCol', 'csvNoteCol', 'knownKeywordsInput'].forEach((id) => {
+      $(id).addEventListener('change', () => {
+        const file = $('csvInput').files?.[0];
+        if (file) $('csvInput').dispatchEvent(new Event('change'));
+      });
+    });
+
+    // Dropzone & Paste
+    $('dropZone').addEventListener('click', () => $('imageInput').click());
+    $('imageInput').addEventListener('change', (e) => handleFiles(e.target.files));
+    $('dropZone').addEventListener('dragover', (e) => {
+      e.preventDefault();
+      $('dropZone').classList.add('border-indigo-500');
+    });
+    $('dropZone').addEventListener('dragleave', () => $('dropZone').classList.remove('border-indigo-500'));
+    $('dropZone').addEventListener('drop', (e) => {
+      e.preventDefault();
+      $('dropZone').classList.remove('border-indigo-500');
+      handleFiles(e.dataTransfer.files);
+    });
+    document.addEventListener('paste', (e) => {
+      const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+      if (files.length) handleFiles(files);
+    });
+
+    // Template events
+    $('templateSelect').addEventListener('change', (e) => {
+      state.activeTplId = e.target.value;
+      renderTemplateSelect();
+      renderReportPreview();
+    });
+    $('tplNameInput').addEventListener('input', (e) => {
+      getActiveTemplate().name = e.target.value;
+      saveTemplates();
+      renderTemplateSelect();
+    });
+    $('tplViTextarea').addEventListener('input', (e) => {
+      getActiveTemplate().vi = e.target.value;
+      saveTemplates();
+      renderReportPreview();
+    });
+    $('tplEnTextarea').addEventListener('input', (e) => {
+      getActiveTemplate().en = e.target.value;
+      saveTemplates();
+      renderReportPreview();
+    });
+
+    $('newTplBtn').addEventListener('click', () => {
+      const id = `tpl_${Date.now()}`;
+      state.templates.push({ id, name: 'New QA Template', vi: '', en: '' });
+      state.activeTplId = id;
+      saveTemplates();
+      renderTemplateSelect();
+      renderReportPreview();
+    });
+    $('dupTplBtn').addEventListener('click', () => {
+      const cur = getActiveTemplate();
+      const id = `tpl_${Date.now()}`;
+      state.templates.push({ ...cur, id, name: `${cur.name} (Copy)` });
+      state.activeTplId = id;
+      saveTemplates();
+      renderTemplateSelect();
+      renderReportPreview();
+    });
+    $('delTplBtn').addEventListener('click', () => {
+      if (state.templates.length <= 1) return showToast('Cần giữ ít nhất 1 template.', true);
+      state.templates = state.templates.filter((t) => t.id !== state.activeTplId);
+      state.activeTplId = state.templates[0].id;
+      saveTemplates();
+      renderTemplateSelect();
+      renderReportPreview();
+    });
+    $('resetTplBtn').addEventListener('click', () => {
+      state.templates = structuredClone(DEFAULT_TEMPLATES);
+      state.activeTplId = state.templates[0].id;
+      saveTemplates();
+      renderTemplateSelect();
+      renderReportPreview();
+      showToast('Đã khôi phục 2 template Smoke Test mặc định.');
+    });
+
+    $('translateViToEnBtn').addEventListener('click', async () => {
+      try {
+        const translated = await translateToQaEnglish($('tplViTextarea').value);
+        $('tplEnTextarea').value = translated;
+        getActiveTemplate().en = translated;
+        saveTemplates();
+        showToast('Đã dịch template VI → QA EN.');
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $('translateReportBtn').addEventListener('click', async () => {
+      try {
+        const translated = await translateToQaEnglish($('reportOutput').value);
+        $('reportOutput').value = applyReportTokens(translated, getReportContext());
+        showToast('Đã dịch report → QA EN.');
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $('copyReportBtn').addEventListener('click', async () => {
+      await navigator.clipboard.writeText($('reportOutput').value);
+      showToast('Đã copy report.');
+    });
+
+    $('analyzeBtn').addEventListener('click', analyzeImages);
+    $('sendDiscordBtn').addEventListener('click', sendToDiscord);
+    $('testWebhookBtn').addEventListener('click', async () => {
+      const url = $('webhookInput').value.trim();
+      if (!url) return showToast('Nhập Webhook URL trước.', true);
+      try {
+        await postDiscordWithRetry(url, {
+          username: $('botUsernameInput').value.trim() || 'VisionReport Bot',
+          content: '✅ Webhook test OK from Vision QA Report.'
+        });
+        showToast('Webhook test thành công!');
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $('exportJsonBtn').addEventListener('click', () => {
+      const blob = new Blob(
+        [JSON.stringify({ brandMap: state.brandMap, templates: state.templates }, null, 2)],
+        { type: 'application/json' }
+      );
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'qa-config.json';
+      a.click();
+    });
+
+    $('importJsonInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (data.brandMap) {
+          state.brandMap = { ...DEFAULT_BRAND_MAP, ...data.brandMap };
+          localStorage.setItem(STORAGE_KEYS.brandMap, JSON.stringify(state.brandMap));
+        }
+        if (Array.isArray(data.templates) && data.templates.length) {
+          state.templates = data.templates;
+          state.activeTplId = state.templates[0].id;
+          saveTemplates();
+        }
+        renderBrandOptions();
+        renderTemplateSelect();
+        renderReportPreview();
+        showToast('Import JSON thành công.');
+      } catch (_) {
+        showToast('File JSON không hợp lệ.', true);
+      }
+    });
+
+    // Initial render
+    renderBrandOptions();
+    renderTemplateSelect();
+    renderReportPreview();
+  </script>
+</body>
+</html>
